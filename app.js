@@ -1,246 +1,294 @@
-const testItem = document.getElementById("textDisplay");
-const inputItem = document.getElementById("textInput");
-const timeName = document.getElementById("timeName");
-const time = document.getElementById("time");
-const cwName = document.getElementById("cwName");
-const cw = document.getElementById("cw");
-const restartBtn = document.getElementById("restartBtn");
-const thirty = document.getElementById("thirty");
-const sixty = document.getElementById("sixty");
-const beg = document.getElementById("beg");
-const pro = document.getElementById("pro");
+import { Run, ghostPosition } from "./js/run.js";
+import { Coach, pick } from "./js/coach.js";
+import { drawTrace } from "./js/chart.js";
+import { store, save, clear } from "./js/store.js";
+import * as lists from "./js/words.js";
 
-var wordNo = 1;
-var wordsSubmitted = 0;
-var wordsCorrect = 0;
-var timer = 30;
-var flag=0;
-var factor=2;
-var seconds;
-var difficulty=1;
+const $ = (id) => document.getElementById(id);
+const MODE_NAMES = { easy: "Easy", hard: "Hard", hinglish: "Hinglish", weak: "Weak spots" };
+const ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
 
-displayTest(difficulty);
+const HINT = "Start typing. The clock starts with your first key.";
+const entry = $("entry");
+const wordsBox = $("words");
+let coach = new Coach(store.coach);
+let run, timer, caret, ghost, state;
 
-//on Input
-inputItem.addEventListener('input', function(event){
-  if(flag===0){
-    flag=1;
-    timeStart();
-  }
-  var charEntered = event.data;
-  if(/\s/g.test(charEntered)){  //check if the character entered is a whitespace
-    checkWord();
-  }
-  else{
-    currentWord();
-  }
-});
-
-//time selection
-thirty.addEventListener("click",function(){
-  timer = 30;
-  factor = 2;
-  limitColor(thirty,sixty);
-  time.innerText = timer;
-});
-sixty.addEventListener("click",function(){
-  timer = 60;
-  factor = 1;
-  limitColor(sixty, thirty);
-  time.innerText = timer;
-});
-
-//difficulty Selection
-beg.addEventListener("click",function(){
-  difficulty = 1;
-  displayTest(difficulty);
-  limitColor(beg,pro);
-});
-pro.addEventListener("click",function(){
-  difficulty = 2;
-  displayTest(difficulty);
-  limitColor(pro,beg);
-});
-
-//set the color of time and difficulty
-function limitColor(itema,itemr ){
-  itema.classList.add('yellow');
-  itemr.classList.remove('yellow');
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
 
-//restart the Test
-restartBtn.addEventListener("click",function(){
+// --- Setting up a test ----------------------------------------------------------
 
-  wordsSubmitted = 0;
-  wordsCorrect = 0;
-  flag=0;
+const bestKey = () => `${store.mode}-${store.seconds}`;
+const best = () => (store.mode === "weak" ? null : store.best[bestKey()]);   // practice text is never the same test twice
 
-  time.classList.remove("current");
-  cw.classList.remove("current");
-  time.innerText = timer;
-  timeName.innerText = "Time";
-  cw.innerText = wordsCorrect;
-  cwName.innerText = "CW";
-  inputItem.disabled = false;
-  inputItem.value = '';
-  inputItem.focus();
-
-  displayTest(difficulty);
-  clearInterval(seconds);
-  limitVisible();
-});
-
-//start the timer countdown
-function timeStart(){
-  limitInvisible();
-  seconds = setInterval(function() {
-    time.innerText--;
-    if (time.innerText == "-1") {
-        timeOver();
-        clearInterval(seconds);
-    }
-  }, 1000);
+function chooseWords() {
+  const count = store.seconds * 5;   // enough for 300 words a minute
+  if (store.mode === "weak") return coach.practice([...lists.easy, ...lists.hard], count);
+  return pick(lists[store.mode], count);
 }
 
-//diable textarea and wait for restart
-function timeOver(){
-  inputItem.disabled = true;
-  restartBtn.focus();
+function setup() {
+  clearInterval(timer);
+  if (store.mode === "weak" && !coach.weakest().length) store.mode = "easy";
+  run = new Run(chooseWords(), store.seconds);
+  state = "ready";
+  document.body.dataset.state = state;
+  entry.value = "";
+  entry.disabled = false;
 
-  displayScore();
+  wordsBox.replaceChildren(...run.words.map((word) => {
+    const node = make("span", "word");
+    node.append(...[...word].map((letter) => make("span", "", letter)));
+    return node;
+  }));
+  ghost = make("i", "cursor ghost");
+  caret = make("i", "cursor");
+  ghost.hidden = !best();
+  wordsBox.append(ghost, caret);
+  wordsBox.style.transform = "";
+
+  $("result").hidden = true;
+  $("clock").textContent = store.seconds;
+  $("speed").textContent = "0";
+  $("race").textContent = best() ? `Racing your best, ${Math.round(best().wpm)}` : "";
+  $("hint").textContent = HINT;
+  $("caption").textContent = "Your rhythm will be drawn here. Every key lifts the pen: the longer you hesitate, the higher it goes.";
+  showOptions();
+  showCoach();
+  showHistory();
+  moveCursors(0);
+  drawTrace($("chart"), run, { live: true });
+  entry.focus({ preventScroll: true });
 }
 
-//set Limit visibility
-function limitVisible(){
-  thirty.style.visibility = 'visible';
-  sixty.style.visibility = 'visible';
-  beg.style.visibility = 'visible';
-  pro.style.visibility = 'visible';
-}
-function limitInvisible(){
-  thirty.style.visibility = 'hidden';
-  sixty.style.visibility = 'hidden';
-  beg.style.visibility = 'hidden';
-  pro.style.visibility = 'hidden';
-}
-
-//display the score
-function displayScore(){
-  let percentageAcc = 0;
-  if(wordsSubmitted!==0){
-    percentageAcc = Math.floor((wordsCorrect/wordsSubmitted)*100);
-  }
-
-  time.classList.add("current");
-  cw.classList.add("current");
-
-  time.innerText = percentageAcc+"%";
-  timeName.innerText = "PA";
-
-  cw.innerText = factor*wordsCorrect;
-  cwName.innerText = "WPM";
-}
-
-//check if the user is entering correcrt word
-function currentWord(){
-  const wordEntered = inputItem.value;
-  const currentID = "word "+wordNo;
-  const currentSpan = document.getElementById(currentID);
-  const curSpanWord = currentSpan.innerText;
-
-  if(wordEntered == curSpanWord.substring(0,wordEntered.length)){
-    colorSpan(currentID, 2);
-  }
-  else{
-    colorSpan(currentID, 3);
-  }
-
-}
-//checks word entered
-function checkWord(){
-  const wordEntered = inputItem.value;
-  inputItem.value='';
-
-  const wordID = "word "+wordNo;
-  const checkSpan = document.getElementById(wordID);
-  wordNo++;
-  wordsSubmitted++;
-
-  if(checkSpan.innerText === wordEntered){
-    colorSpan(wordID, 1);
-    wordsCorrect++;
-    cw.innerText=wordsCorrect;
-  }
-  else{
-    colorSpan(wordID, 3);
-  }
-
-  if(wordNo>40){
-
-    displayTest(difficulty);
-  }
-  else{
-    const nextID = "word "+wordNo;
-    colorSpan(nextID, 2);
-  }
-}
-
-//color the words
-function colorSpan(id, color){
-  const span = document.getElementById(id);
-  if(color === 1 ){
-    span.classList.remove('wrong');
-    span.classList.remove('current');
-    span.classList.add('correct');
-  }
-  else if(color ===2){
-    span.classList.remove('correct');
-    span.classList.remove('wrong');
-    span.classList.add('current');
-  }
-  else{
-    span.classList.remove('correct');
-    span.classList.remove('current');
-    span.classList.add('wrong');
-  }
-}
-
-//display the random words on screen
-function displayTest(diff){
-  wordNo = 1;
-  testItem.innerHTML = '';
-
-  let newTest = randomWords(diff);
-  newTest.forEach(function(word, i){
-    let wordSpan = document.createElement('span');
-    wordSpan.innerText = word;
-    wordSpan.setAttribute("id", "word " + (i+1));
-    testItem.appendChild(wordSpan);
+function showOptions() {
+  document.querySelectorAll(".options input").forEach((input) => {
+    input.checked = String(store[input.name]) === input.value;
+    if (input.value === "weak") input.disabled = !coach.weakest().length;
   });
-
-  const nextID = "word "+wordNo;
-  colorSpan(nextID, 2);
 }
 
-//Generate an array of random 50 words
-function randomWords(diff){
+// --- Typing -----------------------------------------------------------------------
 
-  var topWords = ["ability", "able", "about", "above", "accept", "according", "account", "across", "action", "activity", "actually",  "address", "administration", "admit", "adult", "affect", "after", "again", "against",  "agency", "agent", "ago", "agree", "agreement", "ahead",  "allow", "almost", "alone", "along", "already", "also", "although", "always", "American", "among", "amount", "analysis", "and", "animal", "another", "answer",  "anyone", "anything", "appear", "apply", "approach", "area", "argue",  "around", "arrive", "article", "artist",  "assume", "attack", "attention", "attorney", "audience", "author", "authority", "available", "avoid", "away", "baby", "back",   "ball", "bank",  "beat", "beautiful", "because", "become",  "before", "begin", "behavior", "behind", "believe", "benefit", "best", "better", "between", "beyond",  "bill", "billion",  "black", "blood", "blue", "board", "body", "book", "born", "both", "break", "bring", "brother", "budget", "build", "building", "business", "call", "camera", "campaign",  "cancer", "candidate", "capital", "card", "care", "career", "carry", "case", "catch", "cause", "cell", "center", "central", "century", "certain", "certainly", "chair", "challenge", "chance", "change", "character", "charge", "check", "child", "choice", "choose", "church", "citizen", "city", "civil", "claim", "class", "clear", "clearly", "close", "coach", "cold", "collection", "college", "color", "come", "commercial", "common", "community", "company", "compare", "computer", "concern", "condition", "conference", "congress", "consider", "consumer", "contain", "continue", "control", "cost", "could", "country", "couple", "course", "court", "cover", "create", "crime", "cultural", "culture", "cup", "current", "customer",  "dark", "data", "daughter",  "dead", "deal", "death", "debate", "decade", "decide", "decision", "deep", "defense", "degree", "Democrat", "democratic", "describe", "design", "despite", "detail", "determine", "develop", "development",  "difference", "different", "difficult", "dinner", "direction", "director", "discover", "discuss", "discussion", "disease", "doctor",  "door", "down", "draw", "dream", "drive", "drop", "drug", "during", "each", "early", "east", "easy",  "economic", "economy", "edge", "education", "effect", "effort", "eight", "either", "election", "else", "employee",  "energy", "enjoy", "enough", "enter", "entire", "environment", "environmental", "especially", "establish", "even", "evening", "event", "ever", "every", "everybody", "everyone", "everything", "evidence", "exactly", "example", "executive", "exist", "expect", "experience", "expert", "explain", "eye", "face", "fact", "factor", "fail", "fall", "family", "far", "fast", "father", "fear", "federal", "feel", "feeling",  "field", "fight", "figure", "fill", "film", "final", "finally", "financial", "find", "fine", "finger", "finish", "fire", "firm", "first", "fish", "five", "floor", "fly", "focus", "follow", "food", "foot",  "force", "foreign", "forget", "form", "former", "forward", "four", "free", "friend", "from", "front", "full", "fund", "future", "game", "garden",  "general", "generation",  "girl", "give", "glass", "goal", "good", "government", "great", "green", "ground", "group", "grow", "growth", "guess", "guy", "hair", "half", "hand", "hang", "happen", "happy", "hard", "have",  "head", "health", "hear", "heart", "heat", "heavy", "help", "here", "herself", "high", "him", "himself", "his", "history",  "hold", "home", "hope", "hospital", "hot", "hotel", "hour", "house", "how", "however", "huge", "human", "hundred", "husband", "I", "idea", "identify", "if", "image", "imagine", "impact", "important", "improve",  "include", "including", "increase", "indeed", "indicate", "individual", "industry", "information", "inside", "instead", "institution", "interest", "interesting", "international", "interview", "into", "investment", "involve", "issue",  "item", "it's", "itself", "join", "just", "keep",  "kill", "kind", "kitchen", "know", "knowledge", "land", "language", "large", "last", "late", "later", "laugh", "law", "lawyer", "lead", "leader", "learn", "least", "leave", "left",  "legal", "less",  "letter", "level",  "life", "light", "like", "likely", "line", "list", "listen", "little", "live", "local", "long", "look", "lose", "loss", "love", "machine", "magazine", "main", "maintain", "major", "majority", "make", "man", "manage", "management", "manager", "many", "market", "marriage", "material", "matter", "maybe",  "mean", "measure", "media", "medical", "meet", "meeting", "member", "memory", "mention", "message", "method", "middle", "might", "military", "million", "mind", "minute", "miss", "mission", "model", "modern", "moment", "money", "month", "more", "morning", "most", "mother", "mouth", "move", "movement", "movie", "Mr", "Mrs", "much", "music", "must", "my", "myself", "name", "nation", "national", "natural", "nature", "near", "nearly", "necessary", "need", "network", "never",  "news", "newspaper", "next", "nice", "night",  "none",  "north",  "note", "nothing", "notice",  "number", "occur", "off", "offer", "office", "officer", "official", "often", "once", "only", "onto", "open", "operation", "opportunity", "option",  "order", "organization", "other", "others",  "outside", "over", "own", "owner", "page", "pain", "painting", "paper", "parent", "part", "participant", "particular", "particularly", "partner", "party", "pass", "past", "patient", "pattern", "peace", "people", "perform", "performance", "perhaps", "period", "person", "personal", "phone", "physical", "pick", "picture", "piece", "place", "plan", "plant", "play", "player", "PM", "point", "police", "policy", "political", "politics", "poor", "popular", "population", "position", "positive", "possible", "power", "practice", "prepare", "present", "president", "pressure", "pretty", "prevent", "price", "private", "probably", "problem", "process", "produce", "product", "production", "professional", "professor", "program", "project", "property", "protect", "prove", "provide", "public", "pull", "purpose", "push",  "quality", "question", "quickly", "quite", "race", "radio", "raise", "range", "rate", "rather", "reach", "read", "ready", "real", "reality", "realize", "really", "reason", "receive", "recent", "recently", "recognize", "record", "red", "reduce", "reflect", "region", "relate", "relationship", "religious", "remain", "remember", "remove", "report", "represent", "republican", "require", "research", "resource", "respond", "response", "responsibility", "rest", "result", "return", "reveal", "rich", "right", "rise", "risk", "road", "rock", "role", "room", "rule",  "safe", "same", "save",  "scene", "school", "science", "scientist", "score", "sea", "season", "seat", "second", "section", "security", "see", "seek", "seem", "sell", "send", "senior", "sense", "series", "serious", "serve", "service", "set", "seven", "several", "sex", "sexual", "shake", "share", "she", "shoot", "short", "shot", "should", "shoulder", "show", "side", "sign", "significant", "similar", "simple", "simply", "since", "sing", "single", "sister",   "situation", "size", "skill", "skin", "small", "smile",  "social", "society", "soldier", "some", "somebody", "someone", "something", "sometimes", "song", "soon", "sort", "sound", "source", "south", "southern", "space", "speak", "special", "specific", "speech", "spend", "sport", "spring", "staff", "stage", "stand", "standard", "star", "start", "state", "statement", "station", "stay", "step", "still", "stock", "stop", "store", "story", "strategy", "street", "strong", "structure", "student", "study", "stuff", "style", "subject", "success", "successful", "such", "suddenly", "suffer", "suggest", "summer", "support", "sure", "surface", "system", "table", "take", "talk", "task", "tax", "teach", "teacher", "team", "technology", "television", "tell",  "tend", "term", "test", "than", "thank", "that",  "their", "them", "themselves", "then", "theory", "there", "these", "they", "thing", "think", "third", "this", "those", "though", "thought", "thousand", "threat", "three", "through", "throughout", "throw", "thus", "time", "today", "together", "tonight",  "total", "tough", "toward", "town", "trade", "traditional", "training", "travel", "treat", "treatment", "tree", "trial", "trip", "trouble", "true", "truth", "try", "turn", "TV",  "type", "under", "understand", "unit", "until", "usually", "value", "various", "very", "victim", "view", "violence", "visit", "voice", "vote", "wait", "walk", "wall", "want",  "watch", "water",  "weapon", "wear", "week", "weight", "well", "west", "western", "what", "whatever", "when", "where", "whether", "which", "while", "white",  "whole", "whom", "whose",  "wide", "wife", "will", "wind", "window", "wish", "with", "within", "without", "woman", "wonder", "word", "work", "worker", "world", "worry", "would", "write", "writer", "wrong", "yard", "yeah", "year", "young", "your", "yourself"];
-
-
-  var basicWords = ["a", "about", "above", "across", "act",  "add", "afraid", "after", "again", "age", "ago", "agree", "air", "all", "alone", "along", "always", "am", "amount", "an", "and", "angry", "another", "answer", "any", "anyone",  "appear", "apple", "are", "area", "arm", "army", "around", "arrive", "art", "as", "ask", "at", "aunt",  "away", "baby", "back", "bad", "bag", "ball", "bank", "base",  "bath", "be", "bean", "bear",  "bed", "beer", "before", "begin", "bell", "below", "best", "big", "bird", "birth",  "bit", "bite", "black", "bleed", "block", "blood", "blow", "blue", "board", "boat", "body", "boil", "bone", "book", "border", "born", "both",  "bowl", "box", "boy", "branch", "brave", "bread", "break", "breathe", "bridge", "bright", "bring", "brother", "brown", "brush", "build", "burn",  "bus", "busy", "but", "buy", "by", "cake", "call", "can",  "cap", "car", "card", "care", "carry", "case", "cat", "catch",  "chair", "chase", "cheap", "cheese",  "child",   "choice",  "circle", "city", "class", "clever", "clean", "clear", "climb", "clock", "cloth",  "cloud",  "close", "coffee", "coat", "coin", "cold",  "colour", "comb",  "common", "compare", "come",  "control", "cook", "cool", "copper", "corn", "corner", "correct", "cost",  "count",   "cover", "crash", "cross", "cry", "cup",  "cut", "dance",  "dark",  "day", "dead", "decide", "deep", "deer",  "desk",   "die",  "dirty",  "dish", "do", "dog", "door",  "down", "draw", "dream", "dress", "drink", "drive", "drop", "dry", "duck", "dust", "duty", "each", "ear", "early", "earn", "earth", "east", "easy", "eat", "effect", "egg", "eight",   "else", "empty", "end", "enemy", "enjoy",  "enter", "equal",  "even",  "event", "ever", "every",  "exact",   "except",  "expect",  "explain",  "eye", "face", "fact", "fail", "fall", "false", "family", "famous", "far", "farm",  "fast", "fat", "fault", "fear", "feed", "feel", "fever", "few", "fight", "fill", "film", "find", "fine",  "fire", "first", "fish", "fit", "five", "fix", "flag", "flat", "float", "floor", "flour",  "fly", "fold", "food", "fool", "foot", "for", "force",  "forest", "forget",  "fork", "form", "fox", "four", "free", "freeze", "fresh", "friend",  "from", "front", "fruit", "full", "fun", "funny",   "future", "game",  "gate","get", "gift", "give", "glad", "glass", "go", "goat", "god", "gold", "good",   "grass", "grave", "great", "green", "gray",  "group", "grow", "gun", "hair", "half", "hall",  "hand",  "happy", "hard", "hat", "hate", "have", "he", "head",  "hear", "heavy", "heart",  "hello", "help", "hen", "her", "here", "hers", "hide", "high", "hill", "him", "his", "hit", "hobby", "hold", "hole",  "home", "hope", "horse",  "hot", "hotel", "house", "how",  "hour", "hurry",  "hurt", "I", "ice", "idea", "if",  "in",   "into", "invent", "iron",  "is", "island", "it", "its", "jelly", "job", "join", "juice", "jump", "just", "keep", "key", "kill", "kind", "king",  "knee", "knife", "knock", "know", "lady", "lamp", "land", "large", "last", "late", "laugh", "lazy", "lead", "leaf", "learn", "leave", "leg", "left", "lend", "length", "less", "lesson", "let", "letter", "lie", "life", "light", "like", "lion", "lip", "list",  "live", "lock", "lonely", "long", "look", "lose", "lot", "love", "low", "lower", "luck",  "main", "make", "male", "man", "many", "map", "mark", "may", "me", "meal", "mean", "meat",  "meet",  "milk", "mind",  "miss",  "mix", "model",   "money",  "month", "moon", "more",  "most",  "mouth", "move", "much", "music", "must", "my", "name",  "near", "neck", "need", "needle",  "net", "never", "new", "news",  "next", "nice", "night", "nine", "no", "noble", "noise", "none", "nor", "north", "nose", "not",  "notice", "now",  "obey",  "ocean", "of", "off", "offer", "office", "often", "oil", "old", "on", "one", "only", "open",  "or", "orange", "order", "other", "our", "out",  "over", "own", "page", "pain", "paint", "pair", "pan", "paper",  "park", "part",  "party", "pass", "past", "path", "pay", "peace", "pen",   "per",  "piano", "pick",  "piece", "pig", "pin", "pink", "place", "plane", "plant",  "plate", "play", "please",  "plenty",  "point",  "polite", "pool", "poor",    "pour", "power",  "press", "pretty",  "price", "prince", "prison",  "prize",      "pull", "punish", "pupil", "push", "put", "queen",  "quick", "quiet", "radio", "rain", "rainy", "raise", "reach", "read", "ready", "real",  "red",   "rent",   "reply", "rest",  "rice", "rich", "ride", "right", "ring", "rise", "road", "rob", "rock", "room", "round", "rude", "rule", "ruler", "run", "rush", "sad", "safe", "sail", "salt", "same", "sand", "save", "say", "school",  "search", "seat", "second", "see", "seem", "sell", "send",  "serve", "seven", "sex", "shade",  "shake", "shape", "share", "sharp", "she", "sheep", "sheet",  "shine", "ship", "shirt", "shoe", "shoot", "shop", "short",   "shout", "show", "sick", "side",   "silly", "silver",  "simple", "single", "since", "sing", "sink", "sister", "sit", "six", "size", "skill", "skin", "skirt", "sky", "sleep", "slip", "slow", "small", "smell", "smile", "smoke", "snow", "so", "soap", "sock", "soft", "some",  "son", "soon", "sorry", "sound", "soup", "south", "space", "speak",  "speed", "spell", "spend", "spoon", "sport", "spread", "spring", "square", "stamp", "stand", "star", "start",  "stay", "steal", "steam", "step", "still",  "stone", "stop", "store", "storm", "story",  "street", "study", "stupid",  "such", "sugar",  "sun", "sunny",  "sure",  "sweet", "swim", "sword", "table", "take", "talk", "tall", "taste", "taxi", "tea", "teach", "team", "tear",   "tell", "ten", "tennis", "test", "than", "that", "the", "their", "then", "there",  "these", "thick", "thin", "thing", "think", "third", "this",  "threat", "three", "tidy", "tie", "title", "to", "today", "toe", "too", "tool", "tooth", "top", "total", "touch", "town", "train", "tram",  "tree",  "true", "trust", "twice", "try", "turn", "type", "ugly", "uncle", "under",  "unit", "until", "up", "use", "useful", "usual", "usually",  "very",  "voice", "visit", "wait", "wake", "walk", "want", "warm", "was", "wash", "waste", "watch", "water", "way", "we", "weak", "wear",  "week", "weight",  "were", "well", "west", "wet", "what", "wheel", "when", "where", "which", "while", "white", "who", "why", "wide", "wife", "wild", "will", "win", "wind",  "wine",  "wire", "wise", "wish", "with",  "woman",  "word", "work", "world", "worry", "yard", "yell",  "yet", "you", "young", "your", "zero", "zoo"];
-  
-  if(diff==1){
-    wordArray = basicWords;
-  }
-  else{
-    wordArray =topWords;
-  }
-
-  var selectedWords = [];
-  for(var i=0;i<60;i++){
-    var randomNumber = Math.floor(Math.random()*wordArray.length);
-    selectedWords.push(wordArray[randomNumber]+" ");
-  }
-  return selectedWords;
+function paintWord(i) {
+  const node = wordsBox.children[i];
+  const target = run.words[i];
+  const typed = run.typed[i] ?? "";
+  while (node.children.length > target.length) node.lastChild.remove();
+  [...target].forEach((letter, n) => {
+    node.children[n].className = n >= typed.length ? "" : typed[n] === letter ? "right" : "wrong";
+  });
+  [...typed.slice(target.length, target.length + 8)].forEach((letter) => node.append(make("span", "wrong extra", letter)));
+  node.classList.toggle("missed", i < run.index && typed !== target);
 }
+
+// Place a cursor after `letters` letters of word i
+function place(cursor, i, letters) {
+  const node = wordsBox.children[i];
+  const letter = node.children[Math.min(letters, node.children.length) - 1];
+  const left = letter ? letter.offsetLeft + letter.offsetWidth : node.offsetLeft;
+  cursor.style.transform = `translate(${left - 1}px, ${node.offsetTop}px)`;
+}
+
+function moveCursors(seconds) {
+  const node = wordsBox.children[run.index];
+  place(caret, run.index, run.current.length);
+  // Keep the current line second from the top
+  const line = node.offsetHeight;
+  wordsBox.style.transform = `translateY(${-Math.max(0, node.offsetTop - line)}px)`;
+
+  if (ghost.hidden) return;
+  let at = ghostPosition(best().curve, seconds);
+  const ahead = run.position - at;
+  let i = 0;
+  while (i < run.words.length - 1 && at > run.words[i].length) at -= run.words[i++].length + 1;
+  place(ghost, i, Math.floor(at));
+  if (state === "running" && seconds >= 1) {
+    const gap = Math.round(Math.abs(ahead) / 5);
+    $("race").textContent = gap === 0 ? "Level with your best"
+      : `${gap} ${gap === 1 ? "word" : "words"} ${ahead > 0 ? "ahead of" : "behind"} your best`;
+  }
+}
+
+entry.addEventListener("input", () => {
+  if (state === "done") return;
+  const now = performance.now();
+  if (state === "running" && run.remaining(now) === 0) return finish();
+  const parts = entry.value.split(/\s+/);
+  const first = run.index;
+  parts.forEach((part, n) => {
+    run.type(part, now);
+    if (n < parts.length - 1) run.next(now);
+  });
+  entry.value = run.current;
+  for (let i = first; i <= run.index; i++) paintWord(i);
+
+  if (state === "ready" && run.startedAt !== null) {
+    state = "running";
+    document.body.dataset.state = state;
+    $("hint").textContent = "";
+    $("caption").textContent = "";
+    timer = setInterval(tick, 100);
+  }
+  moveCursors(run.elapsed(now));
+  drawTrace($("chart"), run, { live: true });
+});
+
+function tick() {
+  const now = performance.now();
+  run.mark(now);
+  $("clock").textContent = Math.ceil(run.remaining(now));
+  if (run.elapsed(now) >= 2) $("speed").textContent = Math.round(run.wpm(now));
+  moveCursors(run.elapsed(now));
+  if (run.remaining(now) === 0) finish();
+}
+
+entry.addEventListener("keydown", (e) => {
+  $("hint").textContent = e.getModifierState("CapsLock") ? "Caps Lock is on."
+    : state === "ready" ? HINT : "";
+});
+entry.addEventListener("paste", (e) => e.preventDefault());
+entry.addEventListener("drop", (e) => e.preventDefault());
+// The cursor always stays at the end of the word
+entry.addEventListener("select", () => entry.setSelectionRange(entry.value.length, entry.value.length));
+entry.addEventListener("blur", () => { $("resume").hidden = state === "done"; });
+entry.addEventListener("focus", () => { $("resume").hidden = true; });
+$("paper").addEventListener("mousedown", (e) => { e.preventDefault(); entry.focus(); });
+
+// --- Results ----------------------------------------------------------------------
+
+function finish() {
+  clearInterval(timer);
+  state = "done";
+  document.body.dataset.state = state;
+  entry.disabled = true;
+  $("resume").hidden = true;
+
+  const end = run.startedAt + run.seconds * 1000;
+  run.mark(end);
+  const wpm = run.wpm(end);
+  const old = best();
+  const enough = run.keys.length >= 10;   // a few stray keys are not a result
+  const record = enough && store.mode !== "weak" && run.accuracy >= 0.8 && (!old || wpm > old.wpm);
+  if (enough) {
+    coach.learn(run.keys);
+    store.coach = coach.toJSON();
+    if (record) store.best[bestKey()] = { wpm, curve: run.curve };
+    store.runs = [{ wpm, accuracy: run.accuracy, mode: store.mode, seconds: store.seconds, at: Date.now() }, ...store.runs].slice(0, 30);
+    save();
+  }
+
+  $("clock").textContent = "0";
+  $("speed").textContent = Math.round(wpm);
+  $("result-title").textContent = `${Math.round(wpm)} words a minute`;
+  $("result-note").textContent = !enough ? "Too short to count. Try again when you are ready."
+    : record && old ? `A new best, up from ${Math.round(old.wpm)}.`
+    : record ? "Your first score here. Next time you will race against it."
+    : old && wpm <= old.wpm ? `Your best is ${Math.round(old.wpm)}.`
+    : run.accuracy < 0.8 && store.mode !== "weak" ? "Under 80% accuracy, so this is not saved as a best. Slow down a little."
+    : "Practice run. It does not count as a best.";
+  $("numbers").replaceChildren(...[
+    ["Accuracy", `${Math.round(run.accuracy * 100)}%`, "keys hit right the first time"],
+    ["Rhythm", `${Math.round(run.rhythm * 100)}%`, "how even your key timing was"],
+    ["Mistakes", run.keys.filter((k) => !k.ok).length, "including ones you fixed"],
+  ].map(([name, value, about]) => {
+    const item = make("div");
+    item.append(make("dt", "", name), make("dd", "", value), make("dd", "about", about));
+    return item;
+  }));
+  $("caption").textContent = run.keys.length > 5
+    ? "Your whole run. Named words are where you hesitated longest. Red marks are mistakes." : "";
+  $("practise").hidden = !coach.weakest().length;
+  $("result").hidden = false;
+  showOptions();
+  showCoach();
+  showHistory();
+  drawTrace($("chart"), run, { live: false });
+  $("status").textContent = `${Math.round(wpm)} words a minute, ${Math.round(run.accuracy * 100)} percent accuracy`;
+  // Wait a moment so leftover typing does not press a button
+  setTimeout(() => { if (state === "done") $("result").focus({ preventScroll: true }); }, 700);
+  scrollTo({ top: 0 });
+}
+
+function showCoach() {
+  const weak = coach.weakest(5);
+  const costs = coach.keyCosts();
+  $("coach-note").textContent = weak.length
+    ? "The letter pairs that slow you down or trip you up most. The list changes as you improve."
+    : store.runs.length ? "No clear weak spots yet. A few more runs will show them."
+      : "Finish a run and the coach will show which letter pairs slow you down.";
+  $("pairs").replaceChildren(...weak.map(({ pair, cost, missRate }) => {
+    const item = make("li");
+    const percent = Math.round((cost - 1) * 100);
+    item.append(make("b", "", pair), make("span", "", missRate > 0.15
+      ? `missed ${Math.round(missRate * 100)}% of the time` : `${percent}% slower than your average`));
+    return item;
+  }));
+  $("board").replaceChildren(...ROWS.map((row) => {
+    const line = make("div", "keys");
+    line.append(...[...row].map((letter) => {
+      const key = make("span", costs[letter] ? "key known" : "key", letter);
+      // 0 = at or above your normal speed, 100 = half as fast or worse
+      if (costs[letter]) key.style.setProperty("--slow", `${Math.round(Math.min(1, Math.max(0, costs[letter] - 1) / 0.8) * 100)}%`);
+      return key;
+    }));
+    return line;
+  }));
+  $("board").setAttribute("aria-label", weak.length
+    ? `Keyboard picture. Darker keys are slower for you. Slowest pairs: ${weak.map((w) => w.pair).join(", ")}`
+    : "Keyboard picture, empty until you finish a run");
+}
+
+function showHistory() {
+  $("past").hidden = !store.runs.length;
+  const top = Math.max(...store.runs.map((r) => r.wpm), 1);
+  $("history").replaceChildren(...store.runs.slice(0, 8).map((r) => {
+    const row = make("div", "past-run");
+    const bar = make("span", "bar");
+    bar.style.setProperty("--size", `${(r.wpm / top) * 100}%`);
+    row.append(make("span", "", `${MODE_NAMES[r.mode]}, ${r.seconds}s`), bar,
+      make("b", "", Math.round(r.wpm)), make("span", "dim", `${Math.round(r.accuracy * 100)}% accurate`));
+    return row;
+  }));
+}
+
+// --- Controls -----------------------------------------------------------------------
+
+document.querySelector(".options").addEventListener("change", (e) => {
+  store[e.target.name] = e.target.name === "seconds" ? Number(e.target.value) : e.target.value;
+  save();
+  const { name, value } = e.target;
+  setup();
+  // Arrow keys move between options, so keep focus there for keyboard users
+  if (e.target.matches(":focus-visible")) document.querySelector(`input[name="${name}"][value="${value}"]`).focus();
+});
+document.querySelector(".options").addEventListener("submit", (e) => e.preventDefault());
+$("again").addEventListener("click", () => { setup(); scrollTo({ top: 0 }); });
+$("restart").addEventListener("click", setup);
+$("practise").addEventListener("click", () => { store.mode = "weak"; save(); setup(); scrollTo({ top: 0 }); });
+$("forget").addEventListener("click", () => {
+  const button = $("forget");
+  if (!button.dataset.sure) {
+    button.dataset.sure = "yes";
+    button.textContent = "Press again to delete everything";
+    setTimeout(() => { delete button.dataset.sure; button.textContent = "Delete all my results"; }, 4000);
+    return;
+  }
+  clear();
+  coach = new Coach();
+  setup();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); setup(); } });
+
+let resizing;
+const redraw = () => { moveCursors(run.elapsed(performance.now())); drawTrace($("chart"), run, { live: state !== "done" }); };
+addEventListener("resize", () => { cancelAnimationFrame(resizing); resizing = requestAnimationFrame(redraw); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+document.fonts.ready.then(redraw);   // letter widths change when the font arrives
+
+setup();

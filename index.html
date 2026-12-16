@@ -1,62 +1,91 @@
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <meta name="description" content="This Speed Typing Test will give you an acuurate speed test and help increase your typing speed"/>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Typing Speed Test</title>
+  <meta name="description" content="A typing test that finds the letter pairs slowing you down and builds practice around them.">
+  <meta name="theme-color" content="#dfeae2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1e1a" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231f3fbf'/><path d='M4 22h6l3-13 4 18 3-9h8' fill='none' stroke='white' stroke-width='2.5' stroke-linejoin='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&family=Sometype+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Typing Speed Test</h1>
+    <form class="options" aria-label="Test options">
+      <fieldset>
+        <legend>Words</legend>
+        <label><input type="radio" name="mode" value="easy">Easy</label>
+        <label><input type="radio" name="mode" value="hard">Hard</label>
+        <label><input type="radio" name="mode" value="hinglish">Hinglish</label>
+        <label><input type="radio" name="mode" value="weak">My weak spots</label>
+      </fieldset>
+      <fieldset>
+        <legend>Seconds</legend>
+        <label><input type="radio" name="seconds" value="15">15</label>
+        <label><input type="radio" name="seconds" value="30">30</label>
+        <label><input type="radio" name="seconds" value="60">60</label>
+      </fieldset>
+    </form>
+  </header>
 
-    <title>Typing Test</title>
-
-    <link rel="stylesheet" href="styles.css">
-
-  </head>
-  <body>
-    <div class="container-fluid box ">
-      <div class="center">
-           <marquee direction="right"><a id="heading" class = "yellow"> <h2>Typing Speed Test</h2></marquee>
-          <div class="limits-box">
-            <div class="limit">
-              
-              <a id="thirty" class="yellow"  href="#" ><h2>30s</h2></a>
-              <a id="sixty" href="#" ><h2>60s</h2></a>
-            </div>
-            <div class="limit">
-            
-              <a id="beg" class="yellow"  href="#" > <h3>easy</h3></a>
-              <a id="pro"  href="#" > <h3>hard</h3></a>
-            </div>
-
-          </div>
+  <main>
+    <section class="test" aria-label="Typing test">
+      <div class="live">
+        <p><b id="clock">30</b> seconds left</p>
+        <p><b id="speed">0</b> words a minute</p>
+        <p id="race"></p>
       </div>
-
-      <div class="stats center">
-        <div class="stat-block if">
-          <div id="timeName" class = "stat-name yellow if">Time</div>
-          <div id="time" class="details if ">30</div>
-        </div>
-
-        <div class="stat-block if">
-          <div id="cwName" class = "stat-name yellow if">CW</div>
-          <div id="cw" class="details if">0</div>
-        </div>
+      <div class="paper" id="paper">
+        <input id="entry" type="text" aria-label="Type the words shown" aria-describedby="hint"
+          autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <div class="window"><div class="words" id="words" aria-hidden="true"></div></div>
+        <p class="resume" id="resume" hidden>Click here to keep typing</p>
       </div>
-
-
-      <div class="text-display" id="textDisplay">
-
+      <div class="under">
+        <p id="hint"></p>
+        <button type="button" class="quiet" id="restart">Restart</button>
       </div>
+    </section>
 
-      <div class="input-area center">
-        <textarea rows="1" class="text-input" id="textInput" autofocus autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    <section class="result" id="result" hidden aria-labelledby="result-title" tabindex="-1">
+      <h2 id="result-title"></h2>
+      <p id="result-note"></p>
+      <dl id="numbers"></dl>
+      <div class="buttons">
+        <button type="button" class="main" id="again">Try again</button>
+        <button type="button" id="practise">Practise my weak spots</button>
       </div>
+    </section>
 
-      <div  class="restart-button center">
-        <a id="restartBtn" class = "current" href="#">
-          <i class="fas fa-redo"></i>
-        </a>
+    <figure class="trace" id="trace">
+      <canvas id="chart" role="img" aria-label="Pen trace of your typing rhythm"></canvas>
+      <figcaption id="caption"></figcaption>
+    </figure>
+
+    <section class="coach" id="coach" aria-labelledby="coach-title">
+      <div class="coach-text">
+        <h2 id="coach-title">Your weak spots</h2>
+        <p id="coach-note"></p>
+        <ol id="pairs"></ol>
       </div>
-    </div>
-  
-    <script src="app.js"></script>
-  </body>
+      <div class="board" id="board" role="img"></div>
+    </section>
+
+    <section class="past" id="past" aria-labelledby="past-title" hidden>
+      <h2 id="past-title">Your last runs</h2>
+      <div id="history"></div>
+      <button type="button" class="quiet" id="forget">Delete all my results</button>
+    </section>
+  </main>
+
+  <footer><p>Your results stay in this browser.</p></footer>
+  <p class="sr-only" role="status" id="status"></p>
+  <noscript>This typing test needs JavaScript.</noscript>
+</body>
 </html>
