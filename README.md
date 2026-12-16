@@ -1,8 +1,8 @@
-# Typing Speed Test
+# AA Typing Test
 
 A typing test with a coach. It times every key, works out which letter pairs slow you down, and builds practice text around them.
 
-**Try it:** https://adnan-typing-test.netlify.app/
+**Try it:** https://aa-typing-test.netlify.app/
 
 I first made this as a basic HTML, CSS and JavaScript project. This version is a full rebuild.
 
